@@ -3,6 +3,7 @@ print("[AutoSwitchThrowables] Lua script loaded.\n")
 local preparePath = "/Game/Player/FS_PlayerChar.FS_PlayerChar_C:Prepare To Fire Dagger"
 local failures = {}
 local hookRegistered = false
+local lastHookError = nil
 local loggedFailures = 0
 
 local function nextRetry(count)
@@ -51,7 +52,16 @@ local function registerWhenLoaded()
         return
     end
 
-    local preId = RegisterHook(preparePath, onPrepare)
+    -- A valid Blueprint UFunction can exist before its executable pointer is bound.
+    local ok, preId = pcall(RegisterHook, preparePath, onPrepare)
+    if not ok then
+        if preId ~= lastHookError then
+            print("[AutoSwitchThrowables] Hook not ready; will retry on BeginPlay: " .. tostring(preId) .. "\n")
+            lastHookError = preId
+        end
+        return
+    end
+
     hookRegistered = preId ~= nil
     if hookRegistered then
         print("[AutoSwitchThrowables] Prepare To Fire Dagger hook registered.\n")
@@ -60,8 +70,8 @@ local function registerWhenLoaded()
     end
 end
 
-registerWhenLoaded()
 RegisterBeginPlayPostHook(function()
     registerWhenLoaded()
 end)
+registerWhenLoaded()
 
