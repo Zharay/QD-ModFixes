@@ -42,17 +42,19 @@
 --   * Both moves call DoSimpleAttackBlockDuration, whose delay sets
 --     AttackBlocked = false later even while the charge holds it.
 --   * Every tick the player calls TickAttackKey, then CheckPreChargeAttack: with
---     the attack button held and Check Attack Flags clear (AttackBlocked among
---     them), that calls the weapon's AttackPressed again, which replays the
---     charge montage from the start and restarts the charge. A charge normally
---     keeps AttackBlocked set, so this never happens in the base game. While
---     charging with the button held, AttackBlocked is put back on TickAttackKey,
---     ahead of that check, and on CheckPreChargeAttack itself.
+--     an attack button held (AttackPressed, or AltAttackPressed for weapons
+--     that charge on their secondary attack) and Check Attack Flags clear
+--     (AttackBlocked among them), that presses the weapon's attack again, which
+--     replays the charge montage from the start and restarts the charge. A
+--     charge normally keeps AttackBlocked set, so this never happens in the
+--     base game. While charging with the button held, AttackBlocked is put back
+--     on TickAttackKey, ahead of that check, and on CheckPreChargeAttack itself.
 --   * Backup for the charge itself: from a throw or dash during a charge until
---     the attack button is released (the player's AttackPressed), the charge's
---     start time may only move earlier: a later one is put back. Within
---     KeepChargeSeconds, a cleared NormalAttackCharging is set again, unless
---     knocked down, grabbed or with weapons disabled.
+--     the charging button is released (the player's AttackPressed, or
+--     AltAttackPressed for weapons that charge on their secondary attack), the
+--     charge's start time may only move earlier: a later one is put back.
+--     Within KeepChargeSeconds, a cleared NormalAttackCharging is set again,
+--     unless knocked down, grabbed or with weapons disabled.
 --
 -- No pak: FS_PlayerChar is left untouched.
 
@@ -105,10 +107,16 @@ local function Now(Player)
 end
 
 -- ---------------------------------------------------------------------------
--- Charge keeper: on from a throw or dash during a charge until the attack
+-- Charge keeper: on from a throw or dash during a charge until the charging
 -- button is released.
 
-local Kept = nil -- { Player, Start = earliest charge start seen, Until = game time }
+local Kept = nil -- { Player, Start = earliest charge start seen, Until = game time, Alt }
+
+-- A charge is held by the primary attack button or, for weapons that charge
+-- on their secondary attack, the alt attack button.
+local function ChargeHeld(Player)
+    return Player.AttackPressed or Player.AltAttackPressed
+end
 
 -- The charge as it was before a throw or dash; nil when not charging.
 local function ChargeStart(Player)
@@ -118,14 +126,21 @@ end
 
 local function Keep(Player, Start)
     if Start == nil then return end
-    Kept = { Player = Player, Start = Start, Until = Now(Player) + Config.KeepChargeSeconds }
+    Kept = {
+        Player = Player,
+        Start = Start,
+        Until = Now(Player) + Config.KeepChargeSeconds,
+        -- The button holding this charge: its release ends the keeping.
+        Alt = not Player.AttackPressed and Player.AltAttackPressed == true,
+    }
 end
 
 local function KeepCharge()
     if Kept == nil then return end
     local Player = Kept.Player
     -- Released: the game fires the charged attack (or the charge ended) on its own.
-    if not Valid(Player) or not Player.AttackPressed then Kept = nil; return end
+    local Held = Valid(Player) and (Kept.Alt and Player.AltAttackPressed or not Kept.Alt and Player.AttackPressed)
+    if not Held then Kept = nil; return end
     if not Player.NormalAttackCharging then
         -- The weapon's swing clears charging as it starts (NormalAttackRunning): a real end.
         local Weapon = Player.CurrentInHandWeapon
@@ -152,9 +167,9 @@ local function KeepCharge()
 end
 
 -- Before CheckPreChargeAttack: a held charge keeps attacks blocked, as
--- AttackStartedCharging set them, so the weapon's AttackPressed is not re-run.
+-- AttackStartedCharging set them, so the weapon's (alt) attack press is not re-run.
 local function HoldChargeBlock(Player)
-    if Player.AttackBlocked or not Player.NormalAttackCharging or not Player.AttackPressed then return end
+    if Player.AttackBlocked or not Player.NormalAttackCharging or not ChargeHeld(Player) then return end
     Player.AttackBlocked = true
     Debug("attack block kept before CheckPreChargeAttack")
 end
